@@ -14,7 +14,8 @@ http:
     type: json
     data: |-
       {
-        "status": "active"
+        "status": "active",
+        "reason": ""
       }
   auth: inherit
 

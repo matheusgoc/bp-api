@@ -10,6 +10,7 @@ import { UserRole } from '../../models/user';
 
 interface ReviewDto {
   status?: PlaceStatus;
+  reason?: string | null;
 }
 
 /**
@@ -17,6 +18,7 @@ interface ReviewDto {
  *
  * PATCH /places/{id}/review (Cognito-protected, admin only)
  * change place status — admin-only so an owner can't approve (and then publish) their own place
+ * reason is optional and explains the given status, so omitting it (or null) clears the previous review's one
  */
 export const handler = async (
   event: APIGatewayProxyEvent,
@@ -39,6 +41,11 @@ export const handler = async (
     return badRequest('FIELD_INVALID', 'status', `must be one of: ${availableStatuses.join(', ')}`);
   }
 
+  const reason = reviewDto.reason ?? '';
+  if (typeof reason !== 'string') {
+    return badRequest('FIELD_INVALID', 'reason', 'must be a string');
+  }
+
   try {
     const access = await requireRole(event, [UserRole.ADMIN]);
     if ('response' in access) return access.response;
@@ -47,11 +54,12 @@ export const handler = async (
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { PK: `PLACE#${id}`, SK: 'METADATA' },
-        UpdateExpression: 'SET #status = :status, updatedAt = :updatedAt',
+        UpdateExpression: 'SET #status = :status, #reason = :reason, updatedAt = :updatedAt',
         ConditionExpression: 'attribute_exists(PK)',
-        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason' },
         ExpressionAttributeValues: {
           ':status': reviewDto.status,
+          ':reason': reason.trim(),
           ':updatedAt': new Date().toISOString(),
         },
         ReturnValues: 'ALL_NEW',

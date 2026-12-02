@@ -62,6 +62,54 @@ describe('POST /places/{id}/review', () => {
     expect(call.args[0].input.ExpressionAttributeValues?.[':status']).toBe(PlaceStatus.ACTIVE);
   });
 
+  it('sets the trimmed reason along with the status', async () => {
+    ddbMock
+      .on(UpdateCommand)
+      .resolves({ Attributes: { ...baseItem, status: PlaceStatus.PENDING, reason: 'Blurry photo' } });
+
+    const result = await handler(
+      event('1', { status: PlaceStatus.PENDING, reason: '  Blurry photo ' }),
+      context,
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body).reason).toBe('Blurry photo');
+
+    const { input } = ddbMock.commandCalls(UpdateCommand)[0].args[0];
+    expect(input.UpdateExpression).toContain('#reason = :reason');
+    expect(input.ExpressionAttributeNames?.['#reason']).toBe('reason');
+    expect(input.ExpressionAttributeValues?.[':reason']).toBe('Blurry photo');
+  });
+
+  it.each([
+    ['omitted', {}],
+    ['undefined', { reason: undefined }],
+    ['null', { reason: null }],
+    ['blank', { reason: '  ' }],
+  ])('clears the previous reason when it is %s', async (_case, body) => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: { ...baseItem, status: PlaceStatus.ACTIVE } });
+
+    const result = await handler(event('1', { status: PlaceStatus.ACTIVE, ...body }), context);
+
+    expect(result.statusCode).toBe(200);
+
+    const { input } = ddbMock.commandCalls(UpdateCommand)[0].args[0];
+    expect(input.UpdateExpression).toContain('#reason = :reason');
+    expect(input.ExpressionAttributeValues?.[':reason']).toBe('');
+  });
+
+  it.each([123, false, {}])('rejects a non-string reason (%p)', async (reason) => {
+    const result = await handler(event('1', { status: PlaceStatus.PENDING, reason }), context);
+
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body)).toEqual({
+      code: 'FIELD_INVALID',
+      field: 'reason',
+      msg: '"reason" must be a string',
+    });
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
   it('rejects a status outside the PlaceStatus enum', async () => {
     const result = await handler(event('1', { status: 'not-a-status' }), context);
 
