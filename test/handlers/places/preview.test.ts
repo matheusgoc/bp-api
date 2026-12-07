@@ -1,7 +1,18 @@
 import type { APIGatewayProxyEvent, Context } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { ddb } from '../../../src/lib/dynamo';
+import { BatchGetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { ddb, TABLE_NAME } from '../../../src/lib/dynamo';
+
+const verify = jest.fn();
+jest.mock('aws-jwt-verify', () => ({
+  CognitoJwtVerifier: { create: () => ({ verify }) },
+}));
+
+const findUserByExternalId = jest.fn();
+jest.mock('../../../src/lib/access', () => ({
+  findUserByExternalId: (...args: unknown[]) => findUserByExternalId(...args),
+}));
+
 import { handler } from '../../../src/handlers/places/preview';
 import { OfferStatus } from '../../../src/models/offer';
 import { PlaceItem, PlaceStatus } from '../../../src/models/place';
@@ -10,8 +21,12 @@ import { FUTURE, liveOffersQuery, makeOffer, PAST, partitionQuery } from '../off
 
 const ddbMock = mockClient(ddb);
 const context = { functionName: 'places-preview', awsRequestId: 'test' } as Context;
-const event = (id: string, query?: Record<string, string>) =>
-  ({ pathParameters: { id }, queryStringParameters: query ?? null }) as unknown as APIGatewayProxyEvent;
+const event = (id: string, query?: Record<string, string>, authorization?: string) =>
+  ({
+    pathParameters: { id },
+    queryStringParameters: query ?? null,
+    headers: authorization ? { Authorization: authorization } : {},
+  }) as unknown as APIGatewayProxyEvent;
 
 const draftItem: PlaceItem = {
   PK: 'PLACE#1',
@@ -154,6 +169,83 @@ describe('GET /places/{id}', () => {
     expect(input.ExpressionAttributeValues).toEqual({
       ':pk': 'OFFER#ACTIVE#PLACE#1',
       ':now': expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+    });
+  });
+
+  describe('applied flag', () => {
+    beforeEach(() => {
+      verify.mockReset();
+      findUserByExternalId.mockReset();
+      ddbMock.on(QueryCommand, partitionQuery).resolves({
+        Items: [draftItem, makeLocation({ PK: 'PLACE#1', SK: 'LOCATION#a', id: 'a' })],
+      });
+      ddbMock.on(QueryCommand, liveOffersQuery).resolves({
+        Items: [
+          makeOffer({ id: 'place-applied' }),
+          makeOffer({ id: 'place-open' }),
+          makeOffer({ id: 'location-applied', locationId: 'a' }),
+        ],
+      });
+      ddbMock.on(BatchGetCommand).resolves({
+        Responses: {
+          [TABLE_NAME]: [
+            { PK: 'USER#c1', SK: 'OPEN_OFFER#place-applied', offerId: 'place-applied' },
+            { PK: 'USER#c1', SK: 'OPEN_OFFER#location-applied', offerId: 'location-applied' },
+          ],
+        },
+      });
+    });
+
+    it('flags the offers the signed-in caller has an open application for', async () => {
+      verify.mockResolvedValue({ sub: 'sub-c1' });
+      findUserByExternalId.mockResolvedValue({ id: 'c1' });
+
+      const result = await handler(event('1', undefined, 'Bearer token'), context);
+
+      expect(result.statusCode).toBe(200);
+      const body = JSON.parse(result.body);
+      expect(body.offers.map((o: { id: string; applied: boolean }) => [o.id, o.applied])).toEqual([
+        ['place-applied', true],
+        ['place-open', false],
+      ]);
+      expect(body.locations[0].offers[0]).toMatchObject({ id: 'location-applied', applied: true });
+
+      expect(verify).toHaveBeenCalledWith('token');
+      expect(findUserByExternalId).toHaveBeenCalledWith('sub-c1');
+      expect(ddbMock.commandCalls(BatchGetCommand)[0].args[0].input.RequestItems?.[TABLE_NAME].Keys).toEqual([
+        { PK: 'USER#c1', SK: 'OPEN_OFFER#place-applied' },
+        { PK: 'USER#c1', SK: 'OPEN_OFFER#place-open' },
+        { PK: 'USER#c1', SK: 'OPEN_OFFER#location-applied' },
+      ]);
+    });
+
+    it('leaves the flag out for an anonymous caller', async () => {
+      const result = await handler(event('1'), context);
+
+      const body = JSON.parse(result.body);
+      expect(body.offers[0]).not.toHaveProperty('applied');
+      expect(verify).not.toHaveBeenCalled();
+      expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(0);
+    });
+
+    it('treats an invalid token as anonymous instead of failing', async () => {
+      verify.mockRejectedValue(new Error('expired'));
+
+      const result = await handler(event('1', undefined, 'Bearer expired'), context);
+
+      expect(result.statusCode).toBe(200);
+      expect(JSON.parse(result.body).offers[0]).not.toHaveProperty('applied');
+      expect(findUserByExternalId).not.toHaveBeenCalled();
+    });
+
+    it('treats a caller without a profile as anonymous', async () => {
+      verify.mockResolvedValue({ sub: 'sub-x' });
+      findUserByExternalId.mockResolvedValue(undefined);
+
+      const result = await handler(event('1', undefined, 'Bearer token'), context);
+
+      expect(JSON.parse(result.body).offers[0]).not.toHaveProperty('applied');
+      expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(0);
     });
   });
 

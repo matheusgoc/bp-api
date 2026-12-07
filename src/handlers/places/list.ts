@@ -1,8 +1,7 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult, Context } from 'aws-lambda';
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import { findUserByExternalId } from '../../lib/access';
-import { resolveExternalId } from '../../lib/auth';
+import { resolveVerifiedExternalId } from '../../lib/caller';
 import { batchGetAll, ddb, TABLE_NAME } from '../../lib/dynamo';
 import { badRequest, forbidden, json, serverError, unauthorized } from '../../lib/http';
 import { decodeCursor, encodeCursor, parseTake } from '../../lib/pagination';
@@ -19,38 +18,6 @@ import { UserItem, UserRole } from '../../models/user';
 
 type PublishedFilter = 'true' | 'false' | 'all';
 const VALID_FILTERS: PublishedFilter[] = ['true', 'false', 'all'];
-
-const isLocal = !!process.env.DYNAMODB_ENDPOINT;
-
-const jwtVerifier = isLocal
-  ? undefined
-  : CognitoJwtVerifier.create({
-      userPoolId: process.env.USER_POOL_ID ?? '',
-      tokenUse: 'id',
-      clientId: process.env.USER_POOL_CLIENT_ID ?? '',
-    });
-
-// The caller's Cognito sub
-// this route has no Gateway authorizer, so the token is verified here against the user pool 
-// under SAM local there's no pool to verify against, so it falls back to resolveExternalId's unverified decode 
-// undefined when the caller can't be identified
-const resolveCaller = async (event: APIGatewayProxyEvent): Promise<string | undefined> => {
-  if (isLocal) {
-    const auth = await resolveExternalId(event);
-    return 'error' in auth ? undefined : auth.externalId;
-  }
-
-  const header = event.headers?.Authorization ?? event.headers?.authorization;
-  const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined;
-  if (!token) return undefined;
-
-  try {
-    const payload = await jwtVerifier!.verify(token);
-    return payload.sub;
-  } catch {
-    return undefined;
-  }
-};
 
 interface Page {
   items: PlaceItem[];
@@ -173,7 +140,7 @@ export const handler = async (
     // published places are open to everyone; unpublished ones only to their owners and admins
     let owner: UserItem | undefined;
     if (filter !== 'true') {
-      const externalId = await resolveCaller(event);
+      const externalId = await resolveVerifiedExternalId(event);
       if (!externalId) {
         return unauthorized('A valid Cognito token is required to list unpublished places');
       }

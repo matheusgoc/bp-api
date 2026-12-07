@@ -1,0 +1,20 @@
+info:
+  name: code
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{BASE}}/profile/offers/:id"
+  params:
+    - name: id
+      value: 3f1c2b7e-8a4d-4c5e-9b6f-1d2e3f4a5b6c
+      type: path
+      description: "the application's id (data[].id of the list), not the offer's. Returns { code, expiresAt, offer }: the same code until it expires (1 minute), then a new one"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

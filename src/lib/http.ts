@@ -20,9 +20,9 @@ export const json = (
   body: JSON.stringify(body),
 });
 
-// 400s are coded — { code, msg, field? } from the BAD_REQUEST dictionary (./errors).
-// Either a dictionary code with its arguments, e.g. badRequest('FIELD_REQUIRED', 'name'),
-// or an error a validator already built with badRequestError(), passed through as is.
+// 400s are coded — { code, msg, field? } from the BAD_REQUEST dictionary (./errors)
+// either a dictionary code with its arguments, e.g. badRequest('FIELD_REQUIRED', 'name'),
+// or an error a validator already built with badRequestError(), passed through as is
 export function badRequest(error: BadRequestError): APIGatewayProxyResult;
 export function badRequest<C extends BadRequestCode>(
   code: C,
@@ -37,6 +37,7 @@ export function badRequest(
   return json(400, build(codeOrError, ...args));
 }
 export const unauthorized = (message = 'Authentication required') => json(401, { error: message });
+export const paymentRequired = (message = 'Subscription required') => json(402, { error: message });
 export const forbidden = (message = 'Forbidden') => json(403, { error: message });
 export const notFound = (message = 'Not found') => json(404, { error: message });
 export const conflict = (message: string) => json(409, { error: message });

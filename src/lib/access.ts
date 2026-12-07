@@ -11,7 +11,10 @@ export type RequirePlaceAccessResult =
   | { user: UserItem; place: PlaceItem }
   | { response: APIGatewayProxyResult };
 
-// The caller's app-level profile, looked up by their Cognito sub through the GSI1 externalId index.
+/**
+ * The caller's app-level profile
+ * looked up by their Cognito sub through the GSI1 externalId index
+ */
 export const findUserByExternalId = async (externalId: string): Promise<UserItem | undefined> => {
   const result = await ddb.send(
     new QueryCommand({
@@ -26,7 +29,14 @@ export const findUserByExternalId = async (externalId: string): Promise<UserItem
 };
 
 // Resolves the caller's app-level profile (via the GSI1 externalId lookup) and checks its role
-// 401 when the caller can't be identified, 403 when they have no profile or their role isn't one of `roles`
+// 
+
+/**
+ * Resolves the caller's app-level profile (via the GSI1 externalId lookup) and checks its role
+ * 
+ * @throws 401 (unauthorized) when the caller can't be identified
+ * @throws 403 (forbidden) when they have no profile or their role isn't one of `roles`
+ */
 export const requireRole = async (
   event: APIGatewayProxyEvent,
   roles: UserRole[],
@@ -43,10 +53,13 @@ export const requireRole = async (
   return { user };
 };
 
-// requireRole for owner/admin, plus the place ownership check
-// the gate for every endpoint managing a place, its locations or offers
-// 404 when the place doesn't exist, 403 unless
-// the caller is an admin or listed in the place's ownerBy
+/**
+ * The gate for every endpoint managing a place, its locations or offers
+ * requireRole for owner/admin and the place ownership check
+ * 
+ * @thorws 404 (not found) when the place doesn't exist
+ * @throws 403 (forbidden) unless the caller is an admin or listed in the place's ownerBy
+ */
 export const requirePlaceAccess = async (
   event: APIGatewayProxyEvent,
   placeId: string,

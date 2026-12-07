@@ -25,6 +25,12 @@ describe('BpApiStack', () => {
     });
   });
 
+  it('expires items by their ttl attribute (offer codes)', () => {
+    template.hasResourceProperties('AWS::DynamoDB::Table', {
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+    });
+  });
+
   it('lets anyone read every place image, live and draft', () => {
     const policies = JSON.stringify(template.findResources('AWS::S3::BucketPolicy'));
     expect(policies).toContain('/places/*"');
@@ -35,14 +41,14 @@ describe('BpApiStack', () => {
     template.resourceCountIs('AWS::Cognito::UserPoolClient', 1);
   });
 
-  it('creates the thirty-five Lambda handlers with tracing enabled', () => {
+  it('creates the forty Lambda handlers with tracing enabled', () => {
     const functions = template.findResources('AWS::Lambda::Function', {
       Properties: {
         Runtime: 'nodejs22.x',
         TracingConfig: { Mode: 'Active' },
       },
     });
-    expect(Object.keys(functions)).toHaveLength(35);
+    expect(Object.keys(functions)).toHaveLength(40);
   });
 
   it('creates a REST API with a Cognito authorizer', () => {
@@ -61,8 +67,10 @@ describe('BpApiStack', () => {
     // PUT /categories/{id}, POST .../enable, POST .../disable, POST .../reorder,
     // POST /profile, GET /profile, PUT /profile, PATCH /profile/convert,
     // POST /places/{id}/locations, GET/PUT/DELETE /places/{id}/locations/{locationId},
-    // GET/POST /places/{id}/offers, GET/PUT/DELETE/PATCH /places/{id}/offers/{offerId}
-    expect(Object.keys(protectedMethods)).toHaveLength(30);
+    // GET/POST /places/{id}/offers, GET/PUT/DELETE/PATCH /places/{id}/offers/{offerId},
+    // PATCH .../offers/{offerId}/apply, PATCH .../offers/{offerId}/unapply, PATCH /places/{id}/codes/validate,
+    // GET /profile/offers, GET /profile/offers/{id}
+    expect(Object.keys(protectedMethods)).toHaveLength(35);
 
     const publicMethods = template.findResources('AWS::ApiGateway::Method', {
       Properties: { AuthorizationType: 'NONE' },

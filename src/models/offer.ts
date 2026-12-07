@@ -17,10 +17,13 @@ export interface OfferModel {
   start?: string;
   end?: string;
   status: OfferStatus;
-  // returned by the offers endpoints; omitted on offers nested in a place/location
-  // preview, since the parent already carries them
+  // returned by the offers endpoints
+  // omitted on offers nested in a place/location preview, since the parent already carries them
   place?: Pick<PlaceModel, 'id' | 'name' | 'logo'>;
   location?: Pick<PlaceLocationModel, 'id' | 'name' | 'city' | 'state'>;
+  // only on GET /places/{id} called with a valid token
+  // whether the caller has an open (applied, not yet used) application for the offer
+  applied?: boolean;
 }
 
 // GSI1SK of an offer with no end — sorts after every real ISO timestamp, so the
@@ -28,13 +31,15 @@ export interface OfferModel {
 export const NO_END_SORT_KEY = '9999-12-31T23:59:59.999Z';
 
 /**
- * DynamoDB item shape — PK=OFFER#<id>, SK=METADATA.
- * Deliberately outside its place's partition (unlike locations): offers are never
- * deleted, so they'd pile up in the partition place preview reads whole.
+ * DynamoDB item shape — PK=OFFER#<id>, SK=METADATA
+ * 
+ * Deliberately outside its place's partition (unlike locations): 
+ * offers are never deleted, so they'd pile up in the partition place preview reads whole
+ * 
  * GSI1PK is present only while status is active (sparse index) and GSI1SK holds the
- * end — powers the previews' live-offers query, which skips expired ones by key.
- * GSI2PK/GSI2SK are always present — power the paginated, newest-first offers list.
- * locationId is '' for a place-level offer.
+ * end — powers the previews' live-offers query, which skips expired ones by key
+ * GSI2PK/GSI2SK are always present — power the paginated, newest-first offers list
+ * locationId is '' for a place-level offer
  */
 export interface OfferItem {
   PK: string;

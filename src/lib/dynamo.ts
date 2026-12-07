@@ -45,26 +45,49 @@ export const queryAll = async (
   return items;
 };
 
-// Fetches items by key with BatchGetItem, re-sending UnprocessedKeys until every key is answered 
-// Returns them in no particular order; missing keys are simply absent
-// At most 100 keys per call (BatchGetItem's limit) — callers pass one listing page at a time.
+// BatchGetItem's per-request key limit
+const BATCH_GET_LIMIT = 100;
+
+/**
+ * Fetches items by key with BatchGetItem
+ * 
+ * batches of 100 (BatchGetItem's limit) re-sending UnprocessedKeys until every key is answered
+ * returns them in no particular order
+ * - missing keys are simply absent
+ * - keys must be distinct 
+ * - consistentRead: strongly consistent reads, for items just written by another request
+ */
 export const batchGetAll = async (
   keys: Record<string, unknown>[],
+  { consistentRead = false }: { consistentRead?: boolean } = {},
 ): Promise<Record<string, unknown>[]> => {
   const items: Record<string, unknown>[] = [];
-  let pending = keys;
-  while (pending.length) {
-    const result = await ddb.send(
-      new BatchGetCommand({ RequestItems: { [TABLE_NAME]: { Keys: pending } } }),
-    );
-    items.push(...(result.Responses?.[TABLE_NAME] ?? []));
-    pending = result.UnprocessedKeys?.[TABLE_NAME]?.Keys ?? [];
+  for (let start = 0; start < keys.length; start += BATCH_GET_LIMIT) {
+    let pending = keys.slice(start, start + BATCH_GET_LIMIT);
+    while (pending.length) {
+      const result = await ddb.send(
+        new BatchGetCommand({
+          RequestItems: {
+            [TABLE_NAME]: { Keys: pending, ...(consistentRead ? { ConsistentRead: true } : {}) },
+          },
+        }),
+      );
+      items.push(...(result.Responses?.[TABLE_NAME] ?? []));
+      pending = result.UnprocessedKeys?.[TABLE_NAME]?.Keys ?? [];
+    }
   }
   return items;
 };
 
-// True when a TransactWriteCommand was cancelled because the item at `index` failed
-// its ConditionExpression (CancellationReasons is positional, one per TransactItem)
+
+
+/**
+ * Handle conditional check error
+ * 
+ * true when a TransactWriteCommand was cancelled 
+ * because the item at `index` failed its ConditionExpression 
+ * CancellationReasons is positional, one per TransactItem
+ */
 export const conditionFailedAt = (error: unknown, index: number): boolean =>
   error instanceof TransactionCanceledException &&
   error.CancellationReasons?.[index]?.Code === 'ConditionalCheckFailed';

@@ -1,7 +1,12 @@
-// Dictionary of 400 Bad Request errors. Each key is the stable `code` the app
-// matches on; each value builds the human-readable `msg` and, when the error is
-// about one specific input, the `field` (body field or path/query parameter).
-// A new 400 case means a new entry here — never a free-text message at the call site.
+
+
+/**
+ * Dictionary of 400 Bad Request errors 
+ * 
+ * each key is the stable `code` the app matches on
+ * each value builds the human-readable `msg` and, when the error is about one specific input, the `field` (body field or path/query parameter)
+ * a new 400 case means a new entry here — never a free-text message at the call site.
+ */
 export const BAD_REQUEST = {
   // request shape
   INVALID_JSON: () => ({ msg: 'Request body must be valid JSON' }),
@@ -40,6 +45,14 @@ export const BAD_REQUEST = {
   CANNOT_REVOKE_SELF: () => ({
     field: 'owner',
     msg: '"owner" must be another user, not the current one',
+  }),
+  // applying for, or validating, an offer that can't be used right now: 
+  // canceled, expired, not started yet, of a soft-deleted location, 
+  // or (applying only) of an unpublished place
+  OFFER_NOT_AVAILABLE: () => ({ msg: 'Offer is not available' }),
+  CUSTOMER_NOT_SUBSCRIBED: () => ({
+    field: 'code',
+    msg: 'The customer holding this code is not subscribed',
   }),
   CANNOT_CONVERT_SELF: () => ({
     field: 'id',

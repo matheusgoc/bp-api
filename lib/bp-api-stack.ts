@@ -24,6 +24,10 @@ export class BpApiStack extends cdk.Stack {
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      // only offer code reservations carry `ttl` (epoch seconds)
+      // DynamoDB removes them lazily once expired
+      // every other item is untouched
+      timeToLiveAttribute: 'ttl',
       // DESTROY is convenient while iterating; switch to RETAIN before prod
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
@@ -164,6 +168,9 @@ export class BpApiStack extends cdk.Stack {
     const listPlacesFn = makeFunction('places-list');
     listPlacesFn.addEnvironment('USER_POOL_ID', userPool.userPoolId);
     listPlacesFn.addEnvironment('USER_POOL_CLIENT_ID', userPoolClient.userPoolClientId);
+    // public, but verifies an optional token in-handler for the offers' `applied` flag
+    previewPlaceFn.addEnvironment('USER_POOL_ID', userPool.userPoolId);
+    previewPlaceFn.addEnvironment('USER_POOL_CLIENT_ID', userPoolClient.userPoolClientId);
 
     const uploadPlaceImageFn = makeFunction('places-upload-image');
     const approvePlaceImageFn = makeFunction('places-approve-image');
@@ -227,6 +234,20 @@ export class BpApiStack extends cdk.Stack {
     table.grantReadWriteData(enableOfferFn);
     table.grantReadData(previewOfferFn);
     table.grantReadData(listOffersFn);
+
+    // customer offer
+
+    const applyOfferFn = makeFunction('customer-offers-apply');
+    const unapplyOfferFn = makeFunction('customer-offers-unapply');
+    const listCustomerOffersFn = makeFunction('customer-offers-list');
+    const customerOfferCodeFn = makeFunction('customer-offers-code');
+    const validateOfferCodeFn = makeFunction('customer-offers-validate');
+
+    table.grantReadWriteData(applyOfferFn);
+    table.grantReadWriteData(unapplyOfferFn);
+    table.grantReadWriteData(validateOfferCodeFn);
+    table.grantReadWriteData(customerOfferCodeFn); // draws a code when there's no live one
+    table.grantReadData(listCustomerOffersFn);
 
     // profile
 
@@ -353,6 +374,19 @@ export class BpApiStack extends cdk.Stack {
     placeOfferById.addMethod('DELETE', new apigw.LambdaIntegration(cancelOfferFn), requireAuth); // DELETE /places/{id}/offers/{offerId}
     placeOfferById.addMethod('PATCH', new apigw.LambdaIntegration(enableOfferFn), requireAuth); // PATCH /places/{id}/offers/{offerId}
 
+    // customer offer
+
+    placeOfferById
+      .addResource('apply')
+      .addMethod('PATCH', new apigw.LambdaIntegration(applyOfferFn), requireAuth); // PATCH /places/{id}/offers/{offerId}/apply
+    placeOfferById
+      .addResource('unapply')
+      .addMethod('PATCH', new apigw.LambdaIntegration(unapplyOfferFn), requireAuth); // PATCH /places/{id}/offers/{offerId}/unapply
+    placeById
+      .addResource('codes')
+      .addResource('validate')
+      .addMethod('PATCH', new apigw.LambdaIntegration(validateOfferCodeFn), requireAuth); // PATCH /places/{id}/codes/validate
+
     // profile
 
     const profile = api.root.addResource('profile');
@@ -362,6 +396,11 @@ export class BpApiStack extends cdk.Stack {
     profile
       .addResource('convert')
       .addMethod('PATCH', new apigw.LambdaIntegration(convertProfileFn), requireAuth); // PATCH /profile/convert
+    const profileOffers = profile.addResource('offers');
+    profileOffers.addMethod('GET', new apigw.LambdaIntegration(listCustomerOffersFn), requireAuth); // GET /profile/offers
+    profileOffers
+      .addResource('{id}')
+      .addMethod('GET', new apigw.LambdaIntegration(customerOfferCodeFn), requireAuth); // GET /profile/offers/{id}
 
     // ─────────────────────────────────────────────
     // Outputs

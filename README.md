@@ -266,7 +266,7 @@ The "owner/admin" routes additionally look up the caller's profile and return `4
 | GET    | `/places`                            | Public       | List places. Only `published === true` places are returned (query against the sparse `GSI1`) — for everyone. Each place includes `activeOffers`, the titles of up to 3 of its published offers (place and location offers together, newest first; `[]` when none), as a teaser for the listing (see [Place offers](#place-offers)). It carries no `locations`/`offers`; those come from `GET /places/{id}`. Paginated: `?take` (default 20, max 100) and `?cursor`. |
 | GET    | `/places?published=false\|all`       | JWT + owner/admin | List unpublished places only (`false`) or every place regardless of visibility (`all`). An admin gets every place (via `GSI2`); an owner gets only the places they own (whose `ownerBy` lists them). Places carry `activeOffers` as above. The JWT is verified inside the handler rather than by the Gateway authorizer; `401` if it's missing or invalid, `403` unless the caller is an owner/admin. |
 | POST   | `/places`                            | JWT + owner/admin | Create a place, owned by the caller. Always created as `status: draft`, `published: false`. |
-| GET    | `/places/{id}`                       | Public       | Preview a single place, including its `locations` (oldest first) and visible `offers` (see [Place offers](#place-offers)). Ignores `published`/`status` — returns regardless of visibility state. Soft-deleted locations are hidden unless `?deleted=true`, in which case they're included with `deleted: true`. |
+| GET    | `/places/{id}`                       | Public       | Preview a single place, including its `locations` (oldest first) and visible `offers` (see [Place offers](#place-offers)). Ignores `published`/`status` — returns regardless of visibility state. Soft-deleted locations are hidden unless `?deleted=true`, in which case they're included with `deleted: true`. When called with a valid token, each offer also carries `applied` (see [Customer offers](#customer-offers)); an invalid or missing token just gives the anonymous response. |
 | PUT    | `/places/{id}`                       | JWT + place owner/admin | Update `name`/`description`/`categoryId`/`website`. Resets `status` to `reviewing` as a side effect; never touches `published`. `photo`/`logo`/`status`/`reason`/`published` in the body are ignored. |
 | PATCH  | `/places/{id}/publish`               | JWT + place owner/admin | Publish a place. Only succeeds when `status === active`. |
 | PATCH  | `/places/{id}/unpublish`             | JWT + place owner/admin | Unpublish a place. Always succeeds; clears `published` and `GSI1PK` regardless of current status. |
@@ -310,6 +310,33 @@ The "owner/admin" routes additionally look up the caller's profile and return `4
 > - The public endpoint `GET /places` gives each listed place an `activeOffers` attribute: the titles of up to 3 *published* offers, place and location offers together, newest first. Offers of soft-deleted locations are left out.
 > - `GET /places/{id}/locations/{locationId}` list all offers
 
+### Customer offers
+
+A customer applies for a place's or location's offer, asks for a 6-digit code when they're at the counter (shown as a QR code by the app), and the place owner validates that code. A code is valid for **1 minute**. Applying and showing a code need an active subscription (`subscriptionStatus: success`), otherwise `402 Payment Required`.
+
+| Method | Path                                    | Auth                    | Description |
+|--------|-----------------------------------------|-------------------------|-------------|
+| PATCH  | `/places/{id}/offers/{offerId}/apply`   | JWT + subscription      | Apply for an offer. Returns `201` with the application (see below). No code is drawn yet. `400 OFFER_NOT_AVAILABLE` unless the place is published and the offer is active, started, not expired and not of a soft-deleted location. `409` if the caller already has an open application for the offer. |
+| PATCH  | `/places/{id}/offers/{offerId}/unapply` | JWT required            | Withdraw the caller's open application for an offer (it's deleted, and a code it held stops validating). Returns `{ id, offerId }`. `404` if there's none, `409` if the code was validated at the same time. No subscription needed. |
+| GET    | `/profile/offers`                       | JWT required            | List the caller's applications, open and used, newest applied first. Paginated: `?take` (default 20, max 100) and `?cursor`. No subscription needed. |
+| GET    | `/profile/offers/{id}`                  | JWT + subscription      | One of the caller's applications by its `id`, with its current code and when it expires: `{ code, expiresAt, offer }`. The code is drawn on the first request and is valid for 1 minute: until then, every request returns the same code; after that, the next request draws a new one that replaces it. `404` if it isn't the caller's, `409` once used, `400 OFFER_NOT_AVAILABLE` unless the place is published and the offer can still be used. |
+| PATCH  | `/places/{id}/codes/validate`           | JWT + place owner/admin | Validate a code shown by a customer. Body: `{ code }` (6 digits). Marks the application `used` and returns `{ code, customer: { id, name }, offer }`. `404` if the code is unknown at the place, expired, replaced by a newer one or its application was withdrawn; `409` if it was already used; `400 OFFER_NOT_AVAILABLE` if the place is unpublished or the offer can't be used anymore; `400 CUSTOMER_NOT_SUBSCRIBED` if the customer's subscription isn't active. |
+
+An application looks like an offer, plus its own `id` (used by `GET /profile/offers/{id}`), the `offerId`, `appliedAt` and, once validated, `usedAt`:
+
+```json
+{ "id": "…", "offerId": "…", "title": "10% off on pizzas", "discount": 10, "end": "2026-12-31T23:59:59.000Z",
+  "status": "active", "place": { "id": "…", "name": "…", "logo": "…" }, "appliedAt": "2026-11-01T12:00:00.000Z" }
+```
+
+> [!NOTE]
+> - `status` is `used` once the code is validated; otherwise the offer's own status (`active`/`expired`/`canceled`), and `canceled` for an offer whose location was soft-deleted
+> - offer fields (`title`, `discount`, `start`, `end`) are the offer's current ones, so an owner's later edit shows on past applications too
+> - a customer has at most one open application per offer; once it's used they can apply again and get a new code, and the used one stays in the list
+> - a code is unique among the place's live codes (drawn in the last minute and not yet validated), so a number is reused once its code expires or is validated; a used code can't be validated again
+> - the app should count down to `expiresAt` and call `GET /profile/offers/{id}` again when it's reached, to show the new code
+> - `GET /places/{id}` called with a valid token marks each offer with `applied: true|false` (whether the caller has an open application for it), so the app's place view can show the apply switch's state
+
 ### Errors
 
 Every `400 Bad Request` has a stable `code` the app can branch on, a human-readable `msg`, and, when the error is about one specific input, the `field` at fault (a body field, or a path/query parameter):
@@ -339,8 +366,10 @@ Match on `code` (and `field`), never on `msg`. The message wording may change. T
 | `OWNER_ROLE_REQUIRED` | `owner` | `PATCH /places/{id}/grant` names a user whose role isn't `owner`. |
 | `CANNOT_REVOKE_SELF` | `owner` | `PATCH /places/{id}/revoke` names the caller. |
 | `CANNOT_CONVERT_SELF` | `id` | An admin's `PATCH /profile/convert` targets their own id. |
+| `OFFER_NOT_AVAILABLE` | | Applying for an offer, requesting its code or validating it, when the offer is canceled, expired, not started yet or of a soft-deleted location, or its place isn't published. |
+| `CUSTOMER_NOT_SUBSCRIBED` | `code` | `PATCH /places/{id}/codes/validate` for a customer whose subscription isn't active. |
 
-The other error statuses (`401`/`403`/`404`/`409`/`500`) still return `{ "error": "<message>" }`.
+The other error statuses (`401`/`402`/`403`/`404`/`409`/`500`) still return `{ "error": "<message>" }`.
 
 ## Project structure
 
