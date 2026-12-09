@@ -41,14 +41,14 @@ describe('BpApiStack', () => {
     template.resourceCountIs('AWS::Cognito::UserPoolClient', 1);
   });
 
-  it('creates the forty Lambda handlers with tracing enabled', () => {
+  it('creates the forty-one Lambda handlers with tracing enabled', () => {
     const functions = template.findResources('AWS::Lambda::Function', {
       Properties: {
         Runtime: 'nodejs22.x',
         TracingConfig: { Mode: 'Active' },
       },
     });
-    expect(Object.keys(functions)).toHaveLength(40);
+    expect(Object.keys(functions)).toHaveLength(41);
   });
 
   it('creates a REST API with a Cognito authorizer', () => {
@@ -69,8 +69,8 @@ describe('BpApiStack', () => {
     // POST /places/{id}/locations, GET/PUT/DELETE /places/{id}/locations/{locationId},
     // GET/POST /places/{id}/offers, GET/PUT/DELETE/PATCH /places/{id}/offers/{offerId},
     // PATCH .../offers/{offerId}/apply, PATCH .../offers/{offerId}/unapply, PATCH /places/{id}/codes/validate,
-    // GET /profile/offers, GET /profile/offers/{id}
-    expect(Object.keys(protectedMethods)).toHaveLength(35);
+    // GET /profile/offers, GET /profile/offers/{id}, GET /profile/summary
+    expect(Object.keys(protectedMethods)).toHaveLength(36);
 
     const publicMethods = template.findResources('AWS::ApiGateway::Method', {
       Properties: { AuthorizationType: 'NONE' },

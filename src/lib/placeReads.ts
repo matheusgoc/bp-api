@@ -1,6 +1,6 @@
 import { queryAll } from './dynamo';
 import { LOCATION_SK_PREFIX, LocationItem } from '../models/location';
-import { activeOffersKey, isOfferVisible, OfferItem } from '../models/offer';
+import { activeOffersKey, isOfferVisible, OfferItem, placeOffersKey } from '../models/offer';
 import { PlaceItem } from '../models/place';
 
 /**
@@ -44,6 +44,19 @@ export const loadLiveOffers = async (placeId: string, now: Date): Promise<OfferI
     .filter((item) => isOfferVisible(item, now))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
+
+/**
+ * Load all place's offers
+ *
+ * Every offer the place ever had, whatever its status, through the always-present GSI2
+ * offers are never deleted, so this grows with the place's offer history
+ */
+export const loadPlaceOffers = async (placeId: string): Promise<OfferItem[]> =>
+  (await queryAll({
+    IndexName: 'GSI2',
+    KeyConditionExpression: 'GSI2PK = :pk',
+    ExpressionAttributeValues: { ':pk': placeOffersKey(placeId) },
+  })) as unknown as OfferItem[];
 
 export const ACTIVE_OFFERS_PREVIEW_SIZE = 3;
 

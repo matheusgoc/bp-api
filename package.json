@@ -16,7 +16,7 @@
     "local:bucket": "node scripts/create-local-bucket.mjs",
     "seed:categories": "node scripts/seed-categories.mjs",
     "local:seed:categories": "DYNAMODB_ENDPOINT=http://localhost:8000 node scripts/seed-categories.mjs",
-    "local:api": "sam local start-api -t cdk.out/BpApiStack.template.json --docker-network bp-api --env-vars env.json --port 3001",
+    "local:api": "sam local start-api -t cdk.out/BpApiStack.template.json --docker-network bp-api --env-vars env.json --host 0.0.0.0 --port 3001",
     "start": "bun run watch & bun run local:api; wait",
     "deploy": "bun run build && cdk deploy",
     "destroy": "cdk destroy",

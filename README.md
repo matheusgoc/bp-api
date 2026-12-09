@@ -110,7 +110,9 @@ No Homebrew? AWS also publishes a standalone `.pkg` installer — see the [SAM C
       
       same as 
       
-      `sam local start-api -t cdk.out/BpApiStack.template.json --docker-network bp-api --env-vars env.json --port 3001`
+      `sam local start-api -t cdk.out/BpApiStack.template.json --docker-network bp-api --env-vars env.json --host 0.0.0.0 --port 3001`
+
+      `--host 0.0.0.0` also serves it on your network, so the app on a phone can reach it at `http://<your Mac's IP>:3001` (`ipconfig getifaddr en0` prints the IP).
 
       Or run steps 5 and 6 together in one terminal:
 
@@ -246,6 +248,18 @@ The "owner/admin" routes additionally look up the caller's profile and return `4
 | GET    | `/profile`         | JWT required | Preview the caller's own profile (resolved from the token, never a path parameter). |
 | PUT    | `/profile`         | JWT required | Update the caller's own `name`/`phone`/`dob`/`gender`/`isWhatsapp`. The `email` is fixed at signup. |
 | PATCH  | `/profile/convert` | JWT required | Convert the caller to `owner` (no body needed). If the caller is an `admin` and the body has `{ id, type? }`, converts that *other* user instead to `type` (any role, default `owner`) — `400` if `id` is the caller's own, `404` if the user doesn't exist. Non-admins' `id`/`type` are ignored. |
+| GET    | `/profile/summary` | JWT + owner/admin | How many places and offers the caller has: an owner's are the places they own, an admin's the whole catalog. Offers are summed across those places, not grouped per place. `403` for a customer. |
+
+The summary is counted on every request from the existing places and offers (there's no maintained counter):
+
+```json
+{ "places": { "total": 3, "active": 2, "inactive": 1, "reviewing": 1 },
+  "offers": { "total": 5, "active": 2, "inactive": 3 } }
+```
+
+> [!NOTE]
+> - `places.active` counts published places and `places.inactive` unpublished ones. `places.reviewing` counts places under review, published or not.
+> - `offers.active` counts the offers customers can see: active, started, not expired, and not on a soft-deleted location. `offers.inactive` counts every other offer: canceled, expired, not yet started, or on a deleted location.
 
 ### Categories
 

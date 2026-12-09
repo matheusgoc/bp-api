@@ -256,11 +256,13 @@ export class BpApiStack extends cdk.Stack {
     const previewProfileFn = makeFunction('profile-preview');
     const updateProfileFn = makeFunction('profile-update');
     const convertProfileFn = makeFunction('profile-convert');
+    const summaryProfileFn = makeFunction('profile-summary');
 
     table.grantReadWriteData(signupProfileFn);
     table.grantReadData(previewProfileFn);
     table.grantReadWriteData(updateProfileFn);
     table.grantReadWriteData(convertProfileFn);
+    table.grantReadData(summaryProfileFn);
 
     // ─────────────────────────────────────────────
     // API Gateway (REST) + Cognito authorizer
@@ -396,6 +398,9 @@ export class BpApiStack extends cdk.Stack {
     profile
       .addResource('convert')
       .addMethod('PATCH', new apigw.LambdaIntegration(convertProfileFn), requireAuth); // PATCH /profile/convert
+    profile
+      .addResource('summary')
+      .addMethod('GET', new apigw.LambdaIntegration(summaryProfileFn), requireAuth); // GET /profile/summary
     const profileOffers = profile.addResource('offers');
     profileOffers.addMethod('GET', new apigw.LambdaIntegration(listCustomerOffersFn), requireAuth); // GET /profile/offers
     profileOffers

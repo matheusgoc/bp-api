@@ -46,6 +46,7 @@ const entries = {
   "profile-preview": "src/handlers/profile/preview.ts",
   "profile-update": "src/handlers/profile/update.ts",
   "profile-convert": "src/handlers/profile/convert.ts",
+  "profile-summary": "src/handlers/profile/summary.ts",
 };
 
 const watch = process.argv.includes("--watch");
